@@ -1,70 +1,63 @@
-import random
+import streamlit as st
 import pandas as pd
+import magazyn
 
-def generuj_towary(seed=42) -> pd.DataFrame:
-    """
-    Generuje początkową listę 6-8 towarów (wariant: Elektronika użytkowa)
-    z losowymi stanami początkowymi przy użyciu określonego ziarna (seed).
-    """
-    # Dobrane przykładowe nazwy towarów (8 pozycji)
-    artykuly = [
-        "Smartfon XYZ", "Laptop Pro 15", "Słuchawki Bezprzewodowe",
-        "Mysz Komputerowa", "Klawiatura Mechaniczna", "Monitor 27 cali",
-        "Powerbank 20000mAh", "Ładowarka USB-C"
-    ]
-    
-    rng = random.Random(seed)
-    stany = [rng.randint(5, 30) for _ in artykuly]
-    
-    # Tworzenie DataFrame z wymaganymi kolumnami
-    df = pd.DataFrame({
-        "nazwa": artykuly,
-        "liczba": stany
-    })
-    return df
+st.set_page_config(page_title="System Magazynowy", layout="centered")
 
-def przyjecie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
+# Zmiana tła aplikacji na elegancki, jasny beżowy kolor (#F5F5DC / #F7F5F0)
+st.markdown(
     """
-    Zwiększa stan istniejącego towaru lub dopisuje nowy towar.
-    Zwraca nowy DataFrame (pracuje na kopii).
-    """
-    df_copy = df.copy()
-    nazwa_strip = nazwa.strip()
+    <style>
+    .stApp {
+        background-color: #F7F5F0;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True
+)
+
+st.title("📦 Prosty System Magazynowy (Etap 1 - Ceny)")
+st.write("Aplikacja demonstracyjna ze zdefiniowanymi cenami produktów i eleganckim beżowym tłem.")
+
+# Inicjalizacja danych w st.session_state (wykonywana tylko raz na sesję)
+if "towary" not in st.session_state:
+    st.session_state["towary"] = magazyn.generuj_towary(seed=42)
+
+# Formularz do obsługi przyjęć i wydań
+with st.form("formularz_operacji", clear_on_submit=False):
+    st.subheader("Dodaj lub wydaj towar")
     
-    # Sprawdzenie czy towar już istnieje w magazynie (ignorujać wielkość liter)
-    maska = df_copy["nazwa"].str.lower() == nazwa_strip.lower()
+    # Dane wejściowe od użytkownika
+    towar_input = st.text_input("Nazwa towaru:", placeholder="np. Smartfon XYZ")
+    ilosc_input = st.number_input("Ilość:", min_value=1, step=1, value=1)
     
-    if maska.any():
-        # Aktualizacja stanu istniejącego towaru
-        idx = df_copy[maska].index[0]
-        df_copy.loc[idx, "liczba"] += n
+    # Pole na cenę jednostkową (używane w przypadku przyjęcia nowej pozycji towarowej)
+    cena_input = st.number_input("Cena jednostkowa (PLN) - tylko przy nowym przyjęciu:", min_value=0.01, step=0.01, value=19.99)
+    
+    operacja = st.selectbox("Typ operacji:", ["Przyjęcie", "Wydanie"])
+    
+    submit_button = st.form_submit_button("Wykonaj operację")
+
+# Przetwarzanie formularza po kliknięciu przycisku
+if submit_button:
+    if not towar_input.strip():
+        st.error("Nazwa towaru nie może być pusta!")
     else:
-        # Dopisanie nowego towaru przez pd.concat (nigdy df.loc[len(df)])
-        nowy_wiersz = pd.DataFrame([{"nazwa": nazwa_strip, "liczba": n}])
-        df_copy = pd.concat([df_copy, nowy_wiersz], ignore_index=True)
-        
-    return df_copy
+        try:
+            if operacja == "Przyjęcie":
+                st.session_state["towary"] = magazyn.przyjecie(
+                    st.session_state["towary"], towar_input, ilosc_input, cena_input
+                )
+                st.success(f"Pomyślnie przyjęto {ilosc_input} szt. towaru: '{towar_input.strip()}'")
+            elif operacja == "Wydanie":
+                st.session_state["towary"] = magazyn.wydanie(
+                    st.session_state["towary"], towar_input, ilosc_input
+                )
+                st.success(f"Pomyślnie wydano {ilosc_input} szt. towaru: '{towar_input.strip()}'")
+        except ValueError as e:
+            # Wyświetlenie błędu zgłoszonego przez logikę biznesową
+            st.error(str(e))
 
-def wydanie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
-    """
-    Zmniejsza stan magazynowy towaru. 
-    Zgłasza ValueError, jeśli towaru nie ma lub stan byłby ujemny.
-    Zwraca nowy DataFrame (pracuje na kopii).
-    """
-    df_copy = df.copy()
-    nazwa_strip = nazwa.strip()
-    
-    maska = df_copy["nazwa"].str.lower() == nazwa_strip.lower()
-    
-    if not maska.any():
-        raise ValueError(f"Błąd: Towar '{nazwa_strip}' nie istnieje w magazynie!")
-        
-    idx = df_copy[maska].index[0]
-    stan_aktualny = df_copy.loc[idx, "liczba"]
-    
-    if stan_aktualny < n:
-        raise ValueError(f"Błąd: Niewystarczająca ilość towaru '{df_copy.loc[idx, 'nazwa']}'. Dostępne: {stan_aktualny}, żądane: {n}.")
-        
-    # Aktualizacja stanu - przy stanie 0 towar również zostaje w tabeli
-    df_copy.loc[idx, "liczba"] -= n
-    return df_copy
+# Prezentacja aktualnej tabeli stanów magazynowych (z cenami)
+st.subheader("Aktualny stan magazynu")
+st.dataframe(st.session_state["towary"], use_container_width=True, hide_index=True)
